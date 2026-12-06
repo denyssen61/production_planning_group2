@@ -56,6 +56,9 @@ bj_model_name <- function(p, dd, q) {
 }
 
 
+# ---------------------------------------------------------------------
+# 2) SCREEN (UI)
+# ---------------------------------------------------------------------
 box_jenkins_ui <- function(id, type = c("AR", "MA", "ARMA", "ARIMA")) {
   type <- match.arg(type)
   ns <- NS(id)
@@ -122,8 +125,17 @@ box_jenkins_server <- function(id, data, type = c("AR", "MA", "ARMA", "ARIMA")) 
   type <- match.arg(type)
   moduleServer(id, function(input, output, session) {
     
-    demand <- fc_series_reactive(data, input, session,
-                                 prefer = if (type == "ARIMA") "Trend" else "Stationary")
+    # ARIMA: add a "Trend + Seasonal" series built from the Trend and Seasonal columns
+    # (Trend plus the seasonal swings around the Seasonal mean)
+    series_data <- if (type != "ARIMA") data else reactive({
+      df <- data()
+      if (all(c("Trend", "Seasonal") %in% names(df)) && !("Trend + Seasonal" %in% names(df)))
+        df[["Trend + Seasonal"]] <- df$Trend + df$Seasonal - mean(df$Seasonal, na.rm = TRUE)
+      df
+    })
+    
+    demand <- fc_series_reactive(series_data, input, session,
+                                 prefer = if (type == "ARIMA") "Trend + Seasonal" else "Stationary")
     include_mean <- reactive(if (type == "ARIMA") FALSE else isTRUE(input$mean))
     season <- reactive({                    # 0 = no seasonal difference
       if (type != "ARIMA" || !isTRUE(input$seasonal)) return(0)
