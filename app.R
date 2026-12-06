@@ -29,7 +29,9 @@ ui <- navbarPage("Production Planning",
                             tabPanel("Trend Regression", regression_forecast_ui("regression"))
                  ),
                  
-                 aggregate_planning_menu()
+                 aggregate_planning_menu(),
+                 facility_layout_menu(),
+                 facility_location_menu()
 )
 
 server <- function(input, output, session) {
@@ -51,6 +53,7 @@ server <- function(input, output, session) {
   regression_forecast_server("regression", fc_data)
   
   aggregate_planning_server()
+  facility_server()
 }
 
 shinyApp(ui, server)
