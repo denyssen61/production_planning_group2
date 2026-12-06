@@ -1,5 +1,5 @@
 library(shiny)
-library(lpSolve)   # Aggregate Planning > Linear programming needs it
+library(lpSolve)
 
 ui <- navbarPage("Production Planning",
                  tabPanel("Learning Curve", learning_curve_ui("learning_curve")),
