@@ -1,168 +1,176 @@
 # =====================================================================
-# AGGREGATE PLANNING - COMMON PARTS
-# Book examples, small helpers, plan accounting (costs) and the plot.
-# Used by every other ap_ file, so source it first.
+# AGGREGATE PLANNING - DATA AND COSTS TAB
+# Upload (Excel / csv) or a book example, costs, plant data, K.
 # =====================================================================
 
-# ---------------------------------------------------------------------
-# 0) BOOK EXAMPLES (load them from the "Data and costs" tab)
-# ---------------------------------------------------------------------
-ap_examples <- list(
-  "Washing machine plant (class example)" = list(
-    period = c("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug"),
-    demand = c(420, 280, 460, 190, 310, 145, 110, 125),
-    days   = c(22, 16, 23, 20, 21, 22, 21, 22),
-    cH = 800, cF = 1250, cI = 8.5, cR = 75, rmode = "wd", cO = 0, cS = 0,
-    W0 = 40, I0 = 200, IT = 100,
-    kmode = "past", K = 0.3421, units = 520, workers = 38, kdays = 40,
-    tr = list(W = 40, ot = "0", sc = "0")),
-  "Densepack (Nahmias Example 3.2)" = list(
-    period = c("Jan", "Feb", "Mar", "Apr", "May", "Jun"),
-    demand = c(1280, 640, 900, 1200, 2000, 1400),
-    days   = c(20, 24, 18, 26, 22, 15),
-    cH = 500, cF = 1000, cI = 80, cR = 0, rmode = "unit", cO = 0, cS = 0,
-    W0 = 300, I0 = 500, IT = 600,
-    kmode = "past", K = 0.14653, units = 245, workers = 76, kdays = 22,
-    tr = list(W = 300, ot = "0", sc = "0")),
-  "Kitchen products (Problem 3.30)" = list(
-    period = c("Jul", "Aug", "Sep"),
-    demand = c(2400, 3000, 800),
-    days   = c(23, 16, 20),
-    cH = 500, cF = 1000, cI = 40, cR = 0, rmode = "unit", cO = 0, cS = 0,
-    W0 = 30, I0 = 600, IT = 800,
-    kmode = "direct", K = 2, units = 0, workers = 0, kdays = 0,
-    tr = list(W = 30, ot = "0", sc = "0")),
-  "Three-year plan (transportation example)" = list(
-    period = c("Year 1", "Year 2", "Year 3"),
-    demand = c(1500, 2200, 1300),
-    days   = c(250, 250, 250),
-    cH = 0, cF = 0, cI = 4, cR = 80, rmode = "unit", cO = 100, cS = 140,
-    W0 = 10, I0 = 200, IT = 0,
-    kmode = "direct", K = 0.48, units = 0, workers = 0, kdays = 0,
-    tr = list(W = 10, ot = "80", sc = "500"))   # 0.48 x 250 x 10 = 1,200 units RT
-)
-
-
-# ---------------------------------------------------------------------
-# 1) SMALL HELPERS
-# ---------------------------------------------------------------------
-ap_num0 <- function(x) if (is.null(x) || length(x) == 0 || is.na(x)) 0 else x
-
-# Round workers up. As in the book, 46.00 counts as 46 (a shortfall below
-# 0.01 worker is ignored).
-ap_wceil <- function(x) ceiling(round(x, 2) - 1e-9)
-
-# Whole workers make whole units (the class tables round production).
-ap_units <- function(x, whole) if (whole) round(x) else x
-
-# Net demand: subtract I0 from the first period, add I_T to the last one.
-ap_net_demand <- function(D, I0, IT) {
-  Dn <- D
-  Dn[1] <- Dn[1] - I0
-  Dn[length(Dn)] <- Dn[length(Dn)] + IT
-  Dn
+# ---- 7a) Data and costs ---------------------------------------------
+ap_setup_ui <- function(id) {
+  ns <- NS(id); ex <- ap_examples[[1]]
+  sidebarLayout(
+    sidebarPanel(
+      h4("1. Demand data"),
+      fileInput(ns("file"), "Upload Excel or csv (columns: period, demand, working days)",
+                accept = c(".csv", ".xlsx", ".xls")),
+      selectInput(ns("example"), "...or load a book example", choices = names(ap_examples)),
+      actionButton(ns("load_example"), "Load example"),
+      br(), br(),
+      textAreaInput(ns("names"), "Period names (comma separated, you can edit them)",
+                    paste(ex$period, collapse = ", "), rows = 2),
+      h4("2. Costs"),
+      numericInput(ns("cH"), "Hiring cost per worker (c_H)", ex$cH, min = 0),
+      numericInput(ns("cF"), "Firing cost per worker (c_F)", ex$cF, min = 0),
+      numericInput(ns("cI"), "Holding cost per unit per period (c_I)", ex$cI, min = 0),
+      numericInput(ns("cR"), "Regular time cost (c_R)", ex$cR, min = 0),
+      radioButtons(ns("rmode"), "Regular time cost is",
+                   c("per unit produced" = "unit", "per worker per day (payroll)" = "wd"),
+                   selected = ex$rmode),
+      numericInput(ns("cO"), "Overtime cost per unit (full cost of one overtime unit)", ex$cO, min = 0),
+      numericInput(ns("cS"), "Subcontracting cost per unit (c_S)", ex$cS, min = 0),
+      h4("3. Plant data"),
+      numericInput(ns("W0"), "Starting workforce W_0", ex$W0, min = 0, step = 1),
+      numericInput(ns("I0"), "Starting inventory I_0", ex$I0, min = 0),
+      numericInput(ns("IT"), "Required ending inventory I_T", ex$IT, min = 0),
+      h4("4. Productivity K (units per worker per day)"),
+      radioButtons(ns("kmode"), NULL,
+                   c("Enter K directly" = "direct", "Compute K from past data" = "past"),
+                   selected = ex$kmode),
+      conditionalPanel(
+        condition = "input.kmode == 'direct'", ns = ns,
+        numericInput(ns("K"), "K", ex$K, min = 0)
+      ),
+      conditionalPanel(
+        condition = "input.kmode == 'past'", ns = ns,
+        numericInput(ns("units"), "Units produced", ex$units, min = 0),
+        numericInput(ns("workers"), "Number of workers", ex$workers, min = 0),
+        numericInput(ns("kdays"), "Working days", ex$kdays, min = 0)
+      ),
+      downloadButton(ns("template"), "Download the data as csv (template)")
+    ),
+    mainPanel(
+      h4("Productivity"),
+      verbatimTextOutput(ns("k_text")),
+      h4("Demand and net demand"),
+      helpText("Net demand: I_0 is subtracted from the first period and I_T is added to the last one."),
+      tableOutput(ns("data_table")),
+      plotOutput(ns("demand_plot"), height = "300px")
+    )
+  )
 }
 
-ap_num <- function(x, digits = 2) {
-  x[!is.na(x) & abs(x) < 1e-9] <- 0
-  out <- formatC(x, format = "f", digits = digits, big.mark = ",")
-  is_whole <- !is.na(x) & abs(x - round(x)) < 1e-9
-  out[is_whole] <- formatC(round(x[is_whole]), format = "d", big.mark = ",")
-  out
-}
+ap_setup_server <- function(id) {
+  moduleServer(id, function(input, output, session) {
+    rv <- reactiveValues(data = NULL, extra = NULL, version = 0)
 
-ap_money <- function(x) paste0(ifelse(x < -0.005, "-$", "$"), formatC(abs(x), format = "f", digits = 2, big.mark = ","))
+    observeEvent(input$load_example, {
+      ex <- ap_examples[[input$example]]
+      rv$data <- data.frame(period = ex$period, demand = ex$demand, days = ex$days,
+                            stringsAsFactors = FALSE)
+      rv$extra <- ex$tr
+      rv$version <- rv$version + 1
+      updateTextAreaInput(session, "names", value = paste(ex$period, collapse = ", "))
+      for (nm in c("cH", "cF", "cI", "cR", "cO", "cS", "W0", "I0", "IT",
+                   "K", "units", "workers", "kdays"))
+        updateNumericInput(session, nm, value = ex[[nm]])
+      updateRadioButtons(session, "rmode", selected = ex$rmode)
+      updateRadioButtons(session, "kmode", selected = ex$kmode)
+    }, ignoreNULL = FALSE)                  # also runs once at start
 
-ap_show <- function(df) {
-  for (j in seq_along(df)) if (is.numeric(df[[j]])) df[[j]] <- ap_num(df[[j]])
-  df
-}
+    observeEvent(input$file, {
+      f <- input$file
+      ext <- tolower(tools::file_ext(f$name))
+      if (ext %in% c("xlsx", "xls") && !requireNamespace("readxl", quietly = TRUE)) {
+        showNotification("Install the readxl package to read Excel files.", type = "error")
+        return()
+      }
+      df <- tryCatch(
+        if (ext %in% c("xlsx", "xls")) as.data.frame(readxl::read_excel(f$datapath))
+        else utils::read.csv(f$datapath, check.names = FALSE, stringsAsFactors = FALSE),
+        error = function(e) NULL)
+      if (is.null(df) || ncol(df) < 3) {
+        showNotification("The file needs three columns: period, demand, working days.", type = "error")
+        return()
+      }
+      low <- tolower(names(df))
+      pick <- function(pattern, default) {
+        i <- grep(pattern, low)[1]
+        if (is.na(i)) default else i
+      }
+      dat <- data.frame(period = as.character(df[[pick("period|month|name", 1)]]),
+                        demand = suppressWarnings(as.numeric(df[[pick("demand|forecast", 2)]])),
+                        days   = suppressWarnings(as.numeric(df[[pick("day", 3)]])),
+                        stringsAsFactors = FALSE)
+      dat <- dat[!(is.na(dat$demand) & is.na(dat$days)), , drop = FALSE]
+      if (nrow(dat) == 0 || anyNA(dat$demand) || anyNA(dat$days)) {
+        showNotification("Demand and working days must be numbers in every row.", type = "error")
+        return()
+      }
+      rv$data <- dat
+      rv$extra <- NULL
+      rv$version <- rv$version + 1
+      updateTextAreaInput(session, "names", value = paste(dat$period, collapse = ", "))
+    })
 
-# One number for every period, or one number per period ("80" or "80, 90, 100")
-ap_parse_vec <- function(txt, nT, what) {
-  x <- suppressWarnings(as.numeric(trimws(strsplit(as.character(txt), ",")[[1]])))
-  if (length(x) == 1) x <- rep(x, nT)
-  validate(need(length(x) == nT && !anyNA(x) && all(x >= 0),
-                paste0(what, ": enter one number, or one number per period separated by commas.")))
-  x
-}
+    period_names <- reactive({
+      d <- rv$data; req(d)
+      txt <- if (is.null(input$names)) "" else input$names
+      x <- trimws(strsplit(txt, ",")[[1]])
+      if (length(x) == nrow(d) && all(nzchar(x))) x else d$period
+    })
 
-# "Jan-Mar: 46, Apr-May: 36, ..." for a workforce vector
-ap_levels_text <- function(p, W, max_runs = 4) {
-  r <- rle(round(W, 2))
-  if (length(r$values) > max_runs) return("changes every period")
-  ends <- cumsum(r$lengths); starts <- ends - r$lengths + 1
-  lab <- ifelse(starts == ends, p$names[starts], paste0(p$names[starts], "-", p$names[ends]))
-  paste0(lab, ": ", ap_num(r$values), collapse = ", ")
-}
+    K <- reactive({
+      if (identical(input$kmode, "past")) {
+        validate(need(isTRUE(input$units > 0 && input$workers > 0 && input$kdays > 0),
+                      "Enter units produced, workers and days (all above 0) to compute K."))
+        input$units / (input$workers * input$kdays)
+      } else {
+        validate(need(isTRUE(input$K > 0), "Enter a productivity K above 0."))
+        input$K
+      }
+    })
 
+    prob <- reactive({
+      d <- rv$data; req(d)
+      validate(need(all(d$days > 0), "Working days must be above 0 in every period."))
+      p <- list(names = period_names(), D = d$demand, n = d$days, K = K(),
+                W0 = ap_num0(input$W0), I0 = ap_num0(input$I0), IT = ap_num0(input$IT),
+                cost = list(H = ap_num0(input$cH), F = ap_num0(input$cF), I = ap_num0(input$cI),
+                            R = ap_num0(input$cR), rmode = input$rmode,
+                            O = ap_num0(input$cO), S = ap_num0(input$cS), U = 0))
+      p$Dn <- ap_net_demand(p$D, p$I0, p$IT)
+      p
+    })
 
-# ---------------------------------------------------------------------
-# 2) PLAN ACCOUNTING (used by every method)
-#    Inventory is the real end-of-period stock: I_t = I0 + cum(P + S - D).
-#    Holding is charged on it, so I_T is charged once (book rule) and I0
-#    carries no cost.
-# ---------------------------------------------------------------------
-ap_plan <- function(p, W = NULL, P = NULL, O = 0, U = 0, S = 0, whole = FALSE) {
-  nT <- length(p$D); cs <- p$cost
-  if (is.null(P)) P <- ap_units(p$K * p$n * W, whole)
-  O <- rep_len(O, nT); U <- rep_len(U, nT); S <- rep_len(S, nT)
-  I <- p$I0 + cumsum(P + S - p$D)
-  
-  if (is.null(W)) {                       # capacities entered as units: no workforce
-    hired <- fired <- rep(0, nT)
-    regular <- (if (cs$rmode == "unit") cs$R else cs$R / p$K) * sum(P - O)
-  } else {
-    Wprev <- c(p$W0, W[-nT])
-    hired <- pmax(W - Wprev, 0)
-    fired <- pmax(Wprev - W, 0)
-    regular <- if (cs$rmode == "unit") cs$R * sum(P - O) else cs$R * sum(p$n * W)
-  }
-  
-  costs <- c("Hiring" = cs$H * sum(hired), "Firing" = cs$F * sum(fired),
-             "Holding" = cs$I * sum(pmax(I, 0)), "Regular time" = regular,
-             "Overtime" = cs$O * sum(O), "Idle time" = cs$U * sum(U),
-             "Subcontracting" = cs$S * sum(S))
-  costs <- c(costs, "Total" = sum(costs))
-  
-  tab <- data.frame(Period = p$names, Days = p$n, Demand = p$D,
-                    "Net demand" = p$Dn, check.names = FALSE)
-  if (!is.null(W)) { tab$Workers <- W; tab$Hired <- hired; tab$Fired <- fired }
-  tab$Production <- P
-  if (any(O > 1e-9)) tab[["of which overtime"]] <- O
-  if (any(U > 1e-9)) tab[["Idle (units)"]] <- U
-  if (any(S > 1e-9)) tab$Subcontracted <- S
-  tab$Inventory <- I
-  tab[["Cum. production"]] <- cumsum(P + S)
-  tab[["Cum. net demand"]] <- cumsum(p$Dn)
-  
-  list(table = tab, costs = costs, W = W, P = P, S = S, I = I, cum = cumsum(P + S))
-}
+    output$k_text <- renderText({
+      k <- K()
+      if (identical(input$kmode, "past"))
+        paste0("K = units / (workers x days) = ", input$units, " / (", input$workers, " x ",
+               input$kdays, ") = ", formatC(k, format = "f", digits = 5))
+      else paste0("K = ", k)
+    })
 
-# Cost of each item, plans side by side (rows that are zero everywhere are dropped)
-ap_cost_compare <- function(...) {
-  cl <- list(...)
-  items <- names(cl[[1]])
-  used <- Reduce(`|`, lapply(cl, function(x) abs(x) > 1e-9))
-  keep <- items %in% c("Hiring", "Firing", "Holding", "Total") | used
-  out <- data.frame(Item = items[keep], check.names = FALSE)
-  for (nm in names(cl)) out[[nm]] <- ap_money(cl[[nm]][keep])
-  out
-}
+    output$data_table <- renderTable({
+      p <- prob()
+      ap_show(data.frame(Period = p$names, Days = p$n, Demand = p$D, "Net demand" = p$Dn,
+                         "Cum. net demand" = cumsum(p$Dn), "Cum. days" = cumsum(p$n),
+                         check.names = FALSE))
+    }, align = "r")
 
-# Cumulative production vs cumulative net demand
-ap_cum_plot <- function(p, series, main) {
-  nT <- length(p$Dn); x <- seq_len(nT); cumD <- cumsum(p$Dn)
-  cols <- c("#1f77b4", "#ff7f0e", "#2ca02c", "#9467bd")
-  yr <- range(c(0, cumD, unlist(series)))
-  par(mar = c(6, 5, 3, 1))
-  plot(x, cumD, type = "b", pch = 16, lwd = 2, ylim = c(yr[1], yr[2] * 1.05),
-       xaxt = "n", xlab = "", ylab = "Cumulative units", main = main)
-  axis(1, at = x, labels = p$names, las = 2)
-  for (i in seq_along(series))
-    graphics::lines(x, series[[i]], type = "b", pch = 1, lwd = 2, lty = i + 1, col = cols[i])
-  legend("topleft", bty = "n", lwd = 2,
-         legend = c("Cumulative net demand", names(series)),
-         col = c("black", cols[seq_along(series)]),
-         pch = c(16, rep(1, length(series))), lty = c(1, seq_along(series) + 1))
+    output$demand_plot <- renderPlot({
+      p <- prob()
+      par(mar = c(6, 5, 2, 1))
+      barplot(rbind(p$D, p$Dn), beside = TRUE, names.arg = p$names, las = 2,
+              col = c("grey70", "#1f77b4"), ylab = "Units",
+              legend.text = c("Demand", "Net demand"), args.legend = list(bty = "n"))
+    })
+
+    output$template <- downloadHandler(
+      filename = function() "aggregate_planning_data.csv",
+      content = function(file) {
+        p <- prob()
+        utils::write.csv(data.frame(Period = p$names, Demand = p$D, Days = p$n),
+                         file, row.names = FALSE)
+      })
+
+    list(prob = prob, example = reactive({ rv$version; rv$extra }))
+  })
 }
