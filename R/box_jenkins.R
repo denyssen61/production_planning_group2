@@ -1,8 +1,10 @@
 
-bj_fit <- function(d, p, dd, q, include_mean = TRUE) {
+bj_fit <- function(d, p, dd, q, include_mean = TRUE, N = 0) {
+  seas <- if (N >= 2) list(order = c(0, 1, 0), period = N)
+  else list(order = c(0, 0, 0), period = NA)
   tryCatch(
-    suppressWarnings(stats::arima(d, order = c(p, dd, q),
-                                  include.mean = include_mean && dd == 0,
+    suppressWarnings(stats::arima(d, order = c(p, dd, q), seasonal = seas,
+                                  include.mean = include_mean && dd == 0 && N < 2,
                                   method = "CSS-ML")),
     error = function(e) NULL)
 }
@@ -16,10 +18,10 @@ bj_orders <- function(type, pmax, dmax, qmax) {
   g
 }
 
-bj_search <- function(d, type, pmax, dmax, qmax, include_mean, criterion) {
+bj_search <- function(d, type, pmax, dmax, qmax, include_mean, criterion, N = 0) {
   g <- bj_orders(type, pmax, dmax, qmax)
   rows <- lapply(seq_len(nrow(g)), function(i) {
-    f <- bj_fit(d, g$p[i], g$d[i], g$q[i], include_mean)
+    f <- bj_fit(d, g$p[i], g$d[i], g$q[i], include_mean, N)
     if (is.null(f)) return(NULL)
     e <- fc_errors(d, as.numeric(d - stats::residuals(f)), 1)
     data.frame(p = g$p[i], d = g$d[i], q = g$q[i],
@@ -54,9 +56,6 @@ bj_model_name <- function(p, dd, q) {
 }
 
 
-# ---------------------------------------------------------------------
-# 2) SCREEN (UI)
-# ---------------------------------------------------------------------
 box_jenkins_ui <- function(id, type = c("AR", "MA", "ARMA", "ARIMA")) {
   type <- match.arg(type)
   ns <- NS(id)
@@ -85,6 +84,11 @@ box_jenkins_ui <- function(id, type = c("AR", "MA", "ARMA", "ARIMA")) {
         if (has_q) numericInput(ns("qmax"), "Largest q to try", 3, min = 1, step = 1),
         selectInput(ns("criterion"), "Choose the best order by",
                     choices = c("AIC", "BIC", "MAD", "MSE", "MAPE"))
+      ),
+      if (has_d) checkboxInput(ns("seasonal"), "Seasonal difference: D(t) - D(t-N)", FALSE),
+      if (has_d) conditionalPanel(
+        condition = "input.seasonal", ns = ns,
+        numericInput(ns("N"), "N (season length, e.g. 4 or 12)", 12, min = 2, step = 1)
       ),
       if (!has_d) checkboxInput(ns("mean"), "Include a constant (mean)", TRUE),
       fc_horizon_input(ns, value = 6),
@@ -121,6 +125,12 @@ box_jenkins_server <- function(id, data, type = c("AR", "MA", "ARMA", "ARIMA")) 
     demand <- fc_series_reactive(data, input, session,
                                  prefer = if (type == "ARIMA") "Trend" else "Stationary")
     include_mean <- reactive(if (type == "ARIMA") FALSE else isTRUE(input$mean))
+    season <- reactive({                    # 0 = no seasonal difference
+      if (type != "ARIMA" || !isTRUE(input$seasonal)) return(0)
+      validate(need(!is.null(input$N) && !is.na(input$N) && input$N >= 2,
+                    "N must be at least 2."))
+      input$N
+    })
     
     search <- reactive({
       req(input$mode == "auto")
@@ -130,7 +140,7 @@ box_jenkins_server <- function(id, data, type = c("AR", "MA", "ARMA", "ARIMA")) 
       req(!is.null(pmax), !is.null(qmax), !is.null(dmax))
       withProgress(message = "Fitting models...",
                    bj_search(demand(), type, pmax, dmax, qmax,
-                             include_mean(), input$criterion))
+                             include_mean(), input$criterion, season()))
     })
     
     model_order <- reactive({
@@ -148,9 +158,9 @@ box_jenkins_server <- function(id, data, type = c("AR", "MA", "ARMA", "ARIMA")) 
     
     model <- reactive({
       d <- demand(); o <- model_order()
-      validate(need(length(d) > sum(o) + 5,
+      validate(need(length(d) > sum(o) + season() + 5,
                     "Too few observations for this model order."))
-      f <- bj_fit(d, o[1], o[2], o[3], include_mean())
+      f <- bj_fit(d, o[1], o[2], o[3], include_mean(), season())
       validate(need(!is.null(f), "The model could not be estimated. Try another order."))
       f
     })
@@ -162,7 +172,8 @@ box_jenkins_server <- function(id, data, type = c("AR", "MA", "ARMA", "ARIMA")) 
       fut <- as.numeric(pr$pred); se <- as.numeric(pr$se)
       list(d = d, fit = as.numeric(d - stats::residuals(f)), fut = fut,
            lower = fut - 1.96 * se, upper = fut + 1.96 * se, from = 1,
-           title = bj_model_name(o[1], o[2], o[3]))
+           title = paste0(bj_model_name(o[1], o[2], o[3]),
+                          if (season() >= 2) paste0(" + seasonal difference (N = ", season(), ")")))
     })
     
     fc_render_outputs(output, result)
@@ -170,17 +181,21 @@ box_jenkins_server <- function(id, data, type = c("AR", "MA", "ARMA", "ARIMA")) 
     output$acf_plot <- renderPlot({
       d <- demand(); L <- input$lags
       dd <- if (type == "ARIMA") model_order()[2] else 0
-      if (dd > 0) {
+      N <- season()
+      if (dd > 0 || N >= 2) {
         par(mfrow = c(2, 2), mar = c(4, 4, 3, 1))
       } else {
         par(mfrow = c(1, 2), mar = c(4, 4, 3, 1))
       }
       stats::acf(d, lag.max = L, main = "ACF of the series")
       stats::pacf(d, lag.max = L, main = "PACF of the series")
-      if (dd > 0) {
-        x <- diff(d, differences = dd)
-        stats::acf(x, lag.max = L, main = paste0("ACF after differencing (d = ", dd, ")"))
-        stats::pacf(x, lag.max = L, main = paste0("PACF after differencing (d = ", dd, ")"))
+      if (dd > 0 || N >= 2) {
+        x <- d
+        if (N >= 2) x <- diff(x, lag = N)
+        if (dd > 0) x <- diff(x, differences = dd)
+        lab <- paste0("d = ", dd, if (N >= 2) paste0(", N = ", N))
+        stats::acf(x, lag.max = L, main = paste0("ACF after differencing (", lab, ")"))
+        stats::pacf(x, lag.max = L, main = paste0("PACF after differencing (", lab, ")"))
       }
     })
     
