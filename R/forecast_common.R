@@ -45,8 +45,9 @@ fc_read_data <- function(path, filename, sep = "auto", sheet = NULL) {
 fc_example_data <- function() {
   data.frame(
     Period     = 1:24,
-    Stationary = c(205, 192, 210, 198, 187, 214, 201, 195, 208, 190, 203, 211,
-                   196, 199, 207, 185, 202, 213, 194, 200, 209, 191, 204, 198),
+    # stationary: varies around a constant mean, no trend and no season
+    Stationary = c(192, 193, 186, 191, 188, 194, 195, 204, 198, 194, 192, 196,
+                   195, 200, 200, 200, 199, 194, 195, 191, 188, 187, 198, 188),
     Trend      = c(120, 126, 129, 137, 140, 146, 151, 153, 160, 166, 168, 175,
                    179, 183, 190, 192, 198, 205, 207, 213, 219, 222, 228, 233),
     Seasonal   = c( 82, 118, 139,  91,  94, 127, 160,  97, 104, 141, 175, 107,
@@ -120,6 +121,18 @@ fc_grid_search <- function(grid, run, d, criterion = "MSE", from = 1) {
 
 
 
+# "a + b t" written with the right sign: 200.8 - 0.024 t (not 200.8 + -0.024 t)
+fc_line_text <- function(a, b, digits = 3) {
+  paste0(round(a, digits), if (b < 0) " - " else " + ", round(abs(b), digits), " t")
+}
+
+# round() that never shows "-0.00"
+fc_round <- function(x, digits = 2) {
+  y <- round(x, digits)
+  y[!is.na(y) & y == 0] <- 0
+  y
+}
+
 fc_regression_init <- function(d, k = 0) {
   if (is.null(k) || is.na(k) || k <= 1 || k > length(d)) k <- length(d)
   t <- seq_len(k)
@@ -153,8 +166,7 @@ fc_init_values <- function(input, d, slope = TRUE) {
     r <- fc_regression_init(d, input$init_k)
     list(level = r$level, slope = if (slope) r$slope else 0, k = r$k,
          source = paste0("Regression on periods 1–", r$k,
-                         ":  D = ", round(r$level, 3), " + ",
-                         round(r$slope, 3), " t"))
+                         ":  D = ", fc_line_text(r$level, r$slope)))
   } else {
     validate(need(!is.na(input$S0), "Please enter the initial level S0."))
     if (slope) validate(need(!is.na(input$G0), "Please enter the initial slope G0."))
@@ -223,6 +235,7 @@ fc_main_panel <- function(ns, ..., after = NULL) {
 fc_plot <- function(r, ylab = "Demand") {
   d <- r$d; n <- length(d); h <- length(r$fut)
   y_rng <- range(c(d, r$fit, r$fut, r$lower, r$upper), na.rm = TRUE)
+  y_rng[2] <- y_rng[2] + 0.18 * diff(y_rng)            # room for the legend
   plot(1:n, d, type = "o", pch = 19, col = FC_COLORS["actual"],
        xlim = c(1, n + h), ylim = y_rng, xlab = "Period", ylab = ylab,
        main = r$title)
@@ -237,20 +250,20 @@ fc_plot <- function(r, ylab = "Demand") {
         col = FC_COLORS["future"])
   points(n + 1:h, r$fut, pch = 17, cex = 1.4, col = FC_COLORS["future"])
   abline(v = n + 0.5, col = "grey80", lty = 3)
-  leg <- c("Actual", "One-step forecast", "Future forecast")
+  leg <- c("Actual", if (is.null(r$fit_label)) "One-step forecast" else r$fit_label, "Future forecast")
   col <- FC_COLORS[c("actual", "fit", "future")]
   pch <- c(19, 17, 17); lty <- c(1, 2, 1)
   if (!is.null(r$lower)) {
     leg <- c(leg, "95% interval"); col <- c(col, FC_COLORS["band"])
     pch <- c(pch, 15); lty <- c(lty, NA)
   }
-  legend("topleft", bty = "n", legend = leg, col = col, pch = pch, lty = lty)
+  legend("top", bty = "n", horiz = TRUE, cex = 0.85, legend = leg, col = col, pch = pch, lty = lty)
 }
 
 fc_error_df <- function(r) {
   e <- fc_errors(r$d, r$fit, r$from)
   data.frame("Measure" = c("MAD", "MSE", "MAPE (%)"),
-             "Value" = round(unname(e), 3),
+             "Value" = fc_round(unname(e), 3),
              "Periods evaluated" = paste0(r$from, "–", length(r$d)),
              check.names = FALSE)
 }
@@ -260,13 +273,13 @@ fc_period_df <- function(r) {
   out <- data.frame(
     "Period" = 1:(n + h),
     "Demand (D)" = c(r$d, rep(NA, h)),
-    "Forecast (F)" = round(c(r$fit, r$fut), 2),
-    "Error (e = F - D)" = round(c(r$fit - r$d, rep(NA, h)), 2),
+    "Forecast (F)" = fc_round(c(r$fit, r$fut), 2),
+    "Error (e = F - D)" = fc_round(c(r$fit - r$d, rep(NA, h)), 2),
     check.names = FALSE
   )
   if (!is.null(r$lower)) {
-    out[["Lower 95%"]] <- round(c(rep(NA, n), r$lower), 2)
-    out[["Upper 95%"]] <- round(c(rep(NA, n), r$upper), 2)
+    out[["Lower 95%"]] <- fc_round(c(rep(NA, n), r$lower), 2)
+    out[["Upper 95%"]] <- fc_round(c(rep(NA, n), r$upper), 2)
   }
   out
 }

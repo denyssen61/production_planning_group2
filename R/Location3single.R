@@ -62,9 +62,9 @@ loc_single_ui <- function(id) {
       verbatimTextOutput(ns("summary")),
       plotOutput(ns("plot"), height = "380px"),
       h4("Rectilinear: weighted median rule"),
-      fluidRow(
-        column(6, h5("Sorted by x"), tableOutput(ns("med_x"))),
-        column(6, h5("Sorted by y"), tableOutput(ns("med_y")))
+      fluidRow(                                    # one under the other: side by side they did not fit
+        column(12, h5("Sorted by x"), tableOutput(ns("med_x"))),
+        column(12, h5("Sorted by y"), tableOutput(ns("med_y")))
       ),
       verbatimTextOutput(ns("med_text")),
       h4("Euclidean: Weiszfeld iterations from the gravity solution"),
@@ -127,7 +127,7 @@ loc_single_server <- function(id) {
     med_table <- function(mm) {
       tab <- mm$table
       tab[[" "]] <- ""
-      tab[[" "]][mm$k] <- "<- first to reach W/2"
+      tab[[" "]][mm$k] <- "<- median"
       fac_show(tab)
     }
     output$med_x <- renderTable(med_table(med()$x), align = "l")

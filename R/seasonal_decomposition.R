@@ -88,8 +88,7 @@ seasonal_decomposition_server <- function(id, data) {
     
     output$trend_text <- renderText({
       s <- result()$s
-      paste0("Deseasonalized series:  ", round(s$a, 3), " + ",
-             round(s$b, 3), " t")
+      paste0("Deseasonalized series:  ", fc_line_text(s$a, s$b))
     })
     
     output$decomp_plot <- renderPlot({
@@ -109,7 +108,7 @@ seasonal_decomposition_server <- function(id, data) {
     
     output$decomp_table <- renderTable({
       r <- result(); s <- r$s
-      data.frame("Period" = seq_along(r$d), "Season" = s$pos,
+      data.frame("Period" = seq_along(r$d), "Season" = as.integer(s$pos),
                  "Demand" = r$d, "Centered MA" = round(s$cma, 3),
                  "Ratio D/CMA" = round(s$ratio, 4),
                  "Factor" = round(s$factors[s$pos], 4),

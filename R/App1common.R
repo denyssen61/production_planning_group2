@@ -15,7 +15,7 @@ ap_examples <- list(
     cH = 800, cF = 1250, cI = 8.5, cR = 75, rmode = "wd", cO = 0, cS = 0,
     W0 = 40, I0 = 200, IT = 100,
     kmode = "past", K = 0.3421, units = 520, workers = 38, kdays = 40,
-    tr = list(W = 40, ot = "0", sc = "0")),
+    tr = list(W = 47, ot = "0", sc = "0")),    # 47 = smallest feasible W (no back orders)
   "Densepack (Nahmias Example 3.2)" = list(
     period = c("Jan", "Feb", "Mar", "Apr", "May", "Jun"),
     demand = c(1280, 640, 900, 1200, 2000, 1400),
@@ -23,7 +23,7 @@ ap_examples <- list(
     cH = 500, cF = 1000, cI = 80, cR = 0, rmode = "unit", cO = 0, cS = 0,
     W0 = 300, I0 = 500, IT = 600,
     kmode = "past", K = 0.14653, units = 245, workers = 76, kdays = 22,
-    tr = list(W = 300, ot = "0", sc = "0")),
+    tr = list(W = 411, ot = "0", sc = "0")),   # smallest feasible W
   "Kitchen products (Problem 3.30)" = list(
     period = c("Jul", "Aug", "Sep"),
     demand = c(2400, 3000, 800),
@@ -31,7 +31,7 @@ ap_examples <- list(
     cH = 500, cF = 1000, cI = 40, cR = 0, rmode = "unit", cO = 0, cS = 0,
     W0 = 30, I0 = 600, IT = 800,
     kmode = "direct", K = 2, units = 0, workers = 0, kdays = 0,
-    tr = list(W = 30, ot = "0", sc = "0")),
+    tr = list(W = 62, ot = "0", sc = "0")),    # smallest feasible W
   "Three-year plan (transportation example)" = list(
     period = c("Year 1", "Year 2", "Year 3"),
     demand = c(1500, 2200, 1300),
@@ -61,6 +61,20 @@ ap_net_demand <- function(D, I0, IT) {
   Dn[1] <- Dn[1] - I0
   Dn[length(Dn)] <- Dn[length(Dn)] + IT
   Dn
+}
+
+# Show a problem ONCE in a red box (output "check"); the outputs that use the
+# returned reactive stay empty instead of repeating the same message.
+ap_guard <- function(res, output) {
+  output$check <- renderUI({
+    msg <- tryCatch({ res(); "" }, error = function(e) conditionMessage(e))
+    if (nzchar(msg)) div(class = "alert alert-danger", style = "font-size:15px;", msg)
+  })
+  reactive({
+    r <- tryCatch(res(), error = function(e) NULL)
+    req(r)
+    r
+  })
 }
 
 ap_num <- function(x, digits = 2) {

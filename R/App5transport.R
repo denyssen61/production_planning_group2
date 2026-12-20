@@ -70,10 +70,16 @@ ap_transport <- function(p, rt, ot, sc, cRT) {
     C[r, nT + 1] <- 0
   }
   short <- which(cumsum(rt + ot + sc) < cumsum(dem) - 1e-9)
-  validate(need(length(short) == 0,
-                paste0("Not enough capacity: by ", p$names[short[1]],
-                       " cumulative capacity is below cumulative net demand. ",
-                       "The transportation method does not allow back orders.")))
+  if (length(short) > 0) {
+    # smallest whole workforce that would be enough with the same OT / SC capacities
+    W_need <- ceiling(max((cumsum(dem) - cumsum(ot + sc)) / (p$K * cumsum(p$n))) - 1e-9)
+    validate(need(FALSE,
+                  paste0("Not enough capacity: by ", p$names[short[1]],
+                         " cumulative capacity is below cumulative net demand ",
+                         "(the transportation method does not allow back orders). ",
+                         "Increase the capacity: with these overtime and subcontracting limits ",
+                         "a workforce of at least W = ", W_need, " is needed.")))
+  }
   supply <- src$cap
   demand <- c(dem, sum(supply) - sum(dem))
   X_nw <- ap_nw(supply, demand)
@@ -123,7 +129,7 @@ ap_transport_ui <- function(id) {
                      "Enter units per period" = "units")),
       conditionalPanel(
         condition = "input.rt_mode == 'workers'", ns = ns,
-        numericInput(ns("W"), "Workforce W (whole workers)", ap_examples[[1]]$W0, min = 0, step = 1)
+        numericInput(ns("W"), "Workforce W (whole workers)", ap_examples[[1]]$tr$W, min = 0, step = 1)
       ),
       conditionalPanel(
         condition = "input.rt_mode == 'units'", ns = ns,
@@ -137,6 +143,7 @@ ap_transport_ui <- function(id) {
                "Producing for an earlier period (back order) is not allowed (-).")
     ),
     mainPanel(
+      uiOutput(ns("check")),
       verbatimTextOutput(ns("summary")),
       h4(textOutput(ns("alloc_title"))),
       tableOutput(ns("alloc")),
@@ -182,15 +189,16 @@ ap_transport_server <- function(id, prob, example) {
       cRT <- if (p$cost$rmode == "unit") p$cost$R else p$cost$R / p$K
       ap_transport(p, rt, ot, sc, cRT)
     })
+    tr_ok <- ap_guard(tr, output)
     
     plans <- reactive({
-      p <- prob(); tb <- tr()
+      p <- prob(); tb <- tr_ok()
       list(cheap = ap_transport_plan(p, tb, tb$cheap, W()),
            nw    = ap_transport_plan(p, tb, tb$nw, W()))
     })
     
     output$summary <- renderText({
-      tb <- tr()
+      tb <- tr_ok()
       check <- ""
       if (!is.na(tb$lp)) {
         check <- paste0("\nLP check: the optimum of the same tableau is ", ap_money(tb$lp))
@@ -207,13 +215,13 @@ ap_transport_server <- function(id, prob, example) {
     })
     
     output$alloc <- renderTable({
-      tb <- tr()
+      tb <- tr_ok()
       X <- if (input$method == "cheap") tb$cheap else tb$nw
       ap_tableau_df(prob(), tb, X, "Net demand")
     }, align = "r")
     
     output$cost_matrix <- renderTable({
-      tb <- tr()
+      tb <- tr_ok()
       ap_tableau_df(prob(), tb, tb$C, "Net demand", show_zero = TRUE)
     }, align = "r")
     

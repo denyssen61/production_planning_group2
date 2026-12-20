@@ -44,10 +44,12 @@ regression_forecast_server <- function(id, data) {
       deg <- as.integer(input$degree)
       r <- regression_fit(d, deg, input$h)
       cf <- stats::coef(r$model)
+      term <- function(v, fmt) paste0(if (v < 0) " - " else " + ", sprintf(fmt, abs(v)))
       eq <- if (deg == 1)
-        sprintf("D = %.3f + %.3f t", cf[1], cf[2])
-      else sprintf("D = %.3f + %.3f t + %.4f t^2", cf[1], cf[2], cf[3])
-      c(list(d = d, from = 1, title = paste0("Trend regression:  ", eq)), r)
+        paste0("D = ", sprintf("%.3f", cf[1]), term(cf[2], "%.3f t"))
+      else paste0("D = ", sprintf("%.3f", cf[1]), term(cf[2], "%.3f t"), term(cf[3], "%.4f t^2"))
+      c(list(d = d, from = 1, fit_label = "Fitted (regression line)",
+             title = paste0("Trend regression:  ", eq)), r)
     })
     
     fc_render_outputs(output, result)

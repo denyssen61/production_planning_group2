@@ -102,7 +102,7 @@ holt_server <- function(id, data) {
     
     output$state_table <- renderTable({
       r <- result()
-      data.frame("Period" = c(0, seq_along(r$d)),
+      data.frame("Period" = c(0L, seq_along(r$d)),
                  "Level S" = round(c(init()$level, r$S), 3),
                  "Slope G" = round(c(init()$slope, r$G), 3),
                  check.names = FALSE)

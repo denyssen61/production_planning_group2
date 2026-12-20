@@ -78,10 +78,11 @@ forecast_data_server <- function(id) {
       m <- as.matrix(df[num])
       cols <- rep_len(c("#2F6FB0", "#B4501E", "#4E8F4A", "#7A4E9C", "grey40"),
                       length(num))
-      matplot(seq_len(nrow(m)), m, type = "o", pch = 19, cex = 0.6,
+      yr <- range(m, na.rm = TRUE); yr[2] <- yr[2] + 0.18 * diff(yr)   # room for the legend
+      matplot(seq_len(nrow(m)), m, type = "o", pch = 19, cex = 0.6, ylim = yr,
               lty = 1, col = cols, xlab = "Period", ylab = "Value",
-              main = "Uploaded series")
-      legend("topleft", bty = "n", legend = num, col = cols, lty = 1, pch = 19)
+              main = if (source_type() == "example") "Example series" else "Uploaded series")
+      legend("top", bty = "n", horiz = TRUE, legend = num, col = cols, lty = 1, pch = 19)
     })
     
     output$preview <- renderTable(data(), na = "")

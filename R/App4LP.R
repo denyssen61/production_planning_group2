@@ -137,6 +137,7 @@ ap_lp_ui <- function(id) {
     mainPanel(
       h4("The LP model"),
       verbatimTextOutput(ns("model")),
+      uiOutput(ns("check")),
       verbatimTextOutput(ns("summary")),
       plotOutput(ns("cum_plot"), height = "340px"),
       h4("Cost of each item"),
@@ -175,34 +176,35 @@ ap_lp_server <- function(id, prob) {
       list(frac  = ap_plan(p, x[, "W"], P = x[, "P"], O = x[, "O"], U = x[, "U"], S = x[, "S"]),
            whole = ap_plan(p, xw[, "W"], P = xw[, "P"], O = xw[, "O"], U = xw[, "U"], S = xw[, "S"]))
     })
+    sol_ok <- ap_guard(sol, output)
     
     output$model <- renderText(ap_lp_text(p_lp(), opt()))
     
     output$summary <- renderText({
-      s <- sol(); p <- prob()
+      s <- sol_ok(); p <- prob()
       paste0("Optimal cost: ", ap_money(s$frac$costs[["Total"]]), " (fractional workers), ",
              ap_money(s$whole$costs[["Total"]]), " (whole workers)\n",
              "Workforce (whole workers): ", ap_levels_text(p, s$whole$W, max_runs = 6))
     })
     
     output$cum_plot <- renderPlot({
-      s <- sol()
+      s <- sol_ok()
       ap_cum_plot(prob(), list("Cum. production + subcontracting, whole workers" = s$whole$cum,
                                "Cum. production + subcontracting, LP solution" = s$frac$cum),
                   "Cumulative production vs cumulative net demand")
     })
     
     output$costs <- renderTable({
-      s <- sol()
+      s <- sol_ok()
       out <- ap_cost_compare("LP solution (fractional workers)" = s$frac$costs,
                              "Whole workers" = s$whole$costs)
       out$Difference <- ap_money(s$whole$costs[out$Item] - s$frac$costs[out$Item])
       out
     }, align = "r")
     
-    output$plan_whole <- renderTable(ap_show(sol()$whole$table), align = "r")
-    output$plan_frac  <- renderTable(ap_show(sol()$frac$table), align = "r")
+    output$plan_whole <- renderTable(ap_show(sol_ok()$whole$table), align = "r")
+    output$plan_frac  <- renderTable(ap_show(sol_ok()$frac$table), align = "r")
     
-    reactive(sol()$whole)
+    reactive(sol_ok()$whole)
   })
 }

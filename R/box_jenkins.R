@@ -9,6 +9,11 @@ bj_fit <- function(d, p, dd, q, include_mean = TRUE, N = 0) {
     error = function(e) NULL)
 }
 
+# First period with a real one-step forecast. With d differences and a seasonal
+# difference of length N, the first d + N "forecasts" are only the data copied
+# back (error ~ 0), so they must not count in MAD, MSE and MAPE.
+bj_first <- function(dd, N) dd + (if (N >= 2) N else 0) + 1
+
 bj_orders <- function(type, pmax, dmax, qmax) {
   g <- switch(type,
               AR    = expand.grid(p = 1:pmax, d = 0, q = 0),
@@ -23,7 +28,7 @@ bj_search <- function(d, type, pmax, dmax, qmax, include_mean, criterion, N = 0)
   rows <- lapply(seq_len(nrow(g)), function(i) {
     f <- bj_fit(d, g$p[i], g$d[i], g$q[i], include_mean, N)
     if (is.null(f)) return(NULL)
-    e <- fc_errors(d, as.numeric(d - stats::residuals(f)), 1)
+    e <- fc_errors(d, as.numeric(d - stats::residuals(f)), bj_first(g$d[i], N))
     data.frame(p = g$p[i], d = g$d[i], q = g$q[i],
                AIC = stats::AIC(f), BIC = stats::BIC(f),
                MAD = e[["MAD"]], MSE = e[["MSE"]], MAPE = e[["MAPE"]])
@@ -46,6 +51,20 @@ bj_coef_table <- function(f) {
              "t value" = round(tval, 3),
              "p value" = round(2 * stats::pnorm(-abs(tval)), 4),
              check.names = FALSE)
+}
+
+# |theta| close to 1: the MA part is not invertible -> usually too much
+# differencing or a wrong order. |phi| close to 1: the AR part is not stationary.
+bj_warning <- function(f) {
+  cf <- stats::coef(f)
+  ma <- cf[grepl("^ma", names(cf))]; ar <- cf[grepl("^ar", names(cf))]
+  msg <- character(0)
+  if (length(ma) && max(Mod(polyroot(c(1, ma)))^-1) > 0.98)
+    msg <- c(msg, "WARNING: an MA coefficient is at the invertibility limit (|theta| close to 1).",
+             "The series is probably differenced too much, or the order does not fit; try a smaller d or another order.")
+  if (length(ar) && max(Mod(polyroot(c(1, -ar)))^-1) > 0.98)
+    msg <- c(msg, "WARNING: the AR part is close to non-stationary (|phi| close to 1); try differencing (ARIMA).")
+  if (length(msg)) paste0("\n", paste(msg, collapse = "\n")) else ""
 }
 
 bj_model_name <- function(p, dd, q) {
@@ -71,6 +90,9 @@ box_jenkins_ui <- function(id, type = c("AR", "MA", "ARMA", "ARIMA")) {
   sidebarLayout(
     sidebarPanel(
       fc_series_input(ns),
+      if (type == "ARIMA")
+        helpText("'Trend + Seasonal' is built here from the example data:",
+                 "Trend + (Seasonal - mean of Seasonal), a series with both a trend and a season."),
       radioButtons(ns("mode"), "Model order",
                    choices = c("I will enter the order" = "manual",
                                "Find the best order" = "auto")),
@@ -91,7 +113,7 @@ box_jenkins_ui <- function(id, type = c("AR", "MA", "ARMA", "ARIMA")) {
       if (has_d) checkboxInput(ns("seasonal"), "Seasonal difference: D(t) - D(t-N)", FALSE),
       if (has_d) conditionalPanel(
         condition = "input.seasonal", ns = ns,
-        numericInput(ns("N"), "N (season length, e.g. 4 or 12)", 12, min = 2, step = 1)
+        numericInput(ns("N"), "N (season length, e.g. 4 for quarters, 12 for months)", 4, min = 2, step = 1)
       ),
       if (!has_d) checkboxInput(ns("mean"), "Include a constant (mean)", TRUE),
       fc_horizon_input(ns, value = 6),
@@ -182,8 +204,11 @@ box_jenkins_server <- function(id, data, type = c("AR", "MA", "ARMA", "ARIMA")) 
       req(input$h >= 1)
       pr <- stats::predict(f, n.ahead = input$h)
       fut <- as.numeric(pr$pred); se <- as.numeric(pr$se)
-      list(d = d, fit = as.numeric(d - stats::residuals(f)), fut = fut,
-           lower = fut - 1.96 * se, upper = fut + 1.96 * se, from = 1,
+      from <- bj_first(o[2], season())
+      fit <- as.numeric(d - stats::residuals(f))
+      fit[seq_len(from - 1)] <- NA                       # no real forecast for these periods
+      list(d = d, fit = fit, fut = fut,
+           lower = fut - 1.96 * se, upper = fut + 1.96 * se, from = from,
            title = paste0(bj_model_name(o[1], o[2], o[3]),
                           if (season() >= 2) paste0(" + seasonal difference (N = ", season(), ")")))
     })
@@ -227,7 +252,8 @@ box_jenkins_server <- function(id, data, type = c("AR", "MA", "ARMA", "ARIMA")) 
              ", p-value = ", round(lb$p.value, 4),
              if (!is.finite(lb$p.value)) ""
              else if (lb$p.value > 0.05) "  (residuals look like white noise)"
-             else "  (residuals are still autocorrelated)")
+             else "  (residuals are still autocorrelated)",
+             bj_warning(f))
     })
     
     output$search_table <- renderTable(fc_search_table(search()))

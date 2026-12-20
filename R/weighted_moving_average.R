@@ -9,20 +9,30 @@ wma_forecast <- function(d, w) {
 # Weights through a softmax so that they stay positive and sum to 1.
 wma_softmax <- function(z) { e <- exp(z - max(z)); e / sum(e) }
 
-wma_optimise <- function(d, N, criterion = "MSE", from = N + 1) {
+# Weights that also fall with age: w1 >= w2 >= ... >= wN (more weight on recent
+# periods). With u = softmax(z):  w_k = u_k / k + u_(k+1) / (k+1) + ... + u_N / N
+# These weights are positive, add up to 1 and never increase.
+wma_ordered <- function(z) {
+  u <- wma_softmax(z)
+  rev(cumsum(rev(u / seq_along(u))))
+}
+
+wma_optimise <- function(d, N, criterion = "MSE", from = N + 1, ordered = TRUE) {
   if (N == 1) return(1)
-  obj <- function(z) fc_errors(d, wma_forecast(d, wma_softmax(z)), from)[[criterion]]
+  to_w <- if (ordered) wma_ordered else wma_softmax
+  obj <- function(z) fc_errors(d, wma_forecast(d, to_w(z)), from)[[criterion]]
   # start from equal weights and from "more weight on recent periods"
   starts <- list(rep(0, N), seq(1, 0, length.out = N))
   fits <- lapply(starts, function(s)
     stats::optim(s, obj, method = "Nelder-Mead", control = list(maxit = 2000)))
   best <- fits[[which.min(vapply(fits, `[[`, numeric(1), "value"))]]
-  wma_softmax(best$par)
+  to_w(best$par)
 }
 
-wma_search <- function(d, Nmax, criterion = "MSE") {
+# Every N is evaluated over the SAME periods (Nmax+1 ... n), as in the MA tab.
+wma_search <- function(d, Nmax, criterion = "MSE", ordered = TRUE) {
   from <- Nmax + 1
-  ws <- lapply(1:Nmax, function(N) wma_optimise(d, N, criterion, from))
+  ws <- lapply(1:Nmax, function(N) wma_optimise(d, N, criterion, from, ordered))
   rows <- lapply(1:Nmax, function(N) {
     e <- fc_errors(d, wma_forecast(d, ws[[N]]), from)
     data.frame(N = N, Weights = paste(round(ws[[N]], 3), collapse = ", "),
@@ -54,7 +64,9 @@ weighted_moving_average_ui <- function(id) {
       conditionalPanel(
         condition = "input.mode == 'auto'", ns = ns,
         numericInput(ns("Nmax"), "Largest N to try", value = 6, min = 1, step = 1),
-        fc_criterion_input(ns)
+        fc_criterion_input(ns),
+        checkboxInput(ns("ordered"), "More weight on recent periods (w1 >= w2 >= ... >= wN)", TRUE),
+        helpText("All N are compared over the same periods (Largest N + 1 onwards).")
       ),
       fc_horizon_input(ns)
     ),
@@ -86,7 +98,7 @@ weighted_moving_average_server <- function(id, data) {
       validate(need(input$Nmax < length(d),
                     "The largest N must be smaller than the number of observations."))
       withProgress(message = "Optimising the weights...",
-                   wma_search(d, input$Nmax, input$criterion))
+                   wma_search(d, input$Nmax, input$criterion, isTRUE(input$ordered)))
     })
     
     result <- reactive({
