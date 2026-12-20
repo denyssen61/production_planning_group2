@@ -1471,6 +1471,27 @@
         "RemoteSha.Version": "3.0.3"
       }
     },
+    "writexl": {
+      "Source": "CRAN",
+      "Repository": "https://cran.rstudio.com",
+      "description": {
+        "Package": "writexl",
+        "Type": "Package",
+        "Title": "Export Data Frames to Excel 'xlsx' Format",
+        "Version": "2.0.1",
+        "Description": "Zero-dependency data frame to xlsx exporter based on 'libxlsxwriter' <https://libxlsxwriter.github.io>. Fast and no Java or Excel required.",
+        "License": "BSD_2_clause + file LICENSE",
+        "Encoding": "UTF-8",
+        "URL": "https://ropensci.r-universe.dev/writexl, https://docs.ropensci.org/writexl/",
+        "BugReports": "https://github.com/ropensci/writexl/issues",
+        "Suggests": "grDevices, graphics, spelling, readxl, nycflights13, testthat (>= 3.2.0), xml2, bit64, knitr, rmarkdown",
+        "SystemRequirements": "zlib",
+        "NeedsCompilation": "yes",
+        "Author": "Jeroen Ooms [aut], Bill Denney [aut, cre], John McNamara [cph]",
+        "Maintainer": "Bill Denney <wdenney@humanpredictions.com>",
+        "Repository": "CRAN"
+      }
+    },
     "xtable": {
       "Source": "CRAN",
       "Repository": "https://cran.rstudio.com",
