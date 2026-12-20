@@ -1,6 +1,7 @@
 library(shiny)
 
-ui <- navbarPage("Production Planning",
+ui <- navbarPage("Production Planning", selected = "Home",
+                 tabPanel("Home", home_ui()),
                  tabPanel("Learning Curve", learning_curve_ui("learning_curve")),
                  
                  navbarMenu("Forecasting",
