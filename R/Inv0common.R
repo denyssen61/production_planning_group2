@@ -164,13 +164,18 @@ inv_col <- function(df, pattern) {
   if (is.na(i)) NULL else df[[i]]
 }
 
-# Download buttons: csv always, Excel when the writexl package is installed
+# Download buttons: csv and Excel (.xlsx, written with the writexl package)
 inv_download_ui <- function(ns, id, label) {
   tagList(
     downloadButton(ns(paste0(id, "_csv")), paste(label, "(csv)")),
-    if (requireNamespace("writexl", quietly = TRUE))
-      downloadButton(ns(paste0(id, "_xlsx")), paste(label, "(Excel)"))
+    downloadButton(ns(paste0(id, "_xlsx")), paste(label, "(Excel)"))
   )
+}
+
+inv_write_xlsx <- function(df, file) {
+  if (!requireNamespace("writexl", quietly = TRUE))
+    stop("Install the writexl package to download Excel files: install.packages(\"writexl\")")
+  writexl::write_xlsx(df, file)
 }
 
 inv_download_server <- function(output, id, file_stem, table_fun) {
@@ -180,7 +185,7 @@ inv_download_server <- function(output, id, file_stem, table_fun) {
   )
   output[[paste0(id, "_xlsx")]] <- downloadHandler(
     filename = function() paste0(file_stem, ".xlsx"),
-    content  = function(file) writexl::write_xlsx(table_fun(), file)
+    content  = function(file) inv_write_xlsx(table_fun(), file)
   )
 }
 
@@ -236,7 +241,8 @@ inv_data_ui <- function(id) {
       helpText("Columns: item code, annual demand, unit cost.",
                "Optional: setup cost (K, $ per order), lead time, production rate (units per year).",
                "One item per row, the first row holds the column names."),
-      downloadButton(ns("template"), "Download a template (csv)")
+      downloadButton(ns("template"), "Download a template (csv)"),
+      downloadButton(ns("template_xlsx"), "Download a template (Excel)")
     ),
     mainPanel(
       h4(textOutput(ns("source"))),
@@ -266,6 +272,10 @@ inv_data_server <- function(id) {
     output$template <- downloadHandler(
       filename = function() "inventory_items_template.csv",
       content = function(file) utils::write.csv(inv_example_items, file, row.names = FALSE, na = "")
+    )
+    output$template_xlsx <- downloadHandler(
+      filename = function() "inventory_items_template.xlsx",
+      content = function(file) inv_write_xlsx(inv_example_items, file)
     )
 
     list(items = items, lead_unit = reactive(input$lead_unit))

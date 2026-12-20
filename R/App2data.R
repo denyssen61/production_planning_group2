@@ -44,7 +44,8 @@ ap_setup_ui <- function(id) {
         numericInput(ns("workers"), "Number of workers", ex$workers, min = 0),
         numericInput(ns("kdays"), "Working days", ex$kdays, min = 0)
       ),
-      downloadButton(ns("template"), "Download the data as csv (template)")
+      downloadButton(ns("template"), "Download the data as csv (template)"),
+      downloadButton(ns("template_xlsx"), "Download the data as Excel (template)")
     ),
     mainPanel(
       h4("Productivity"),
@@ -169,6 +170,12 @@ ap_setup_server <- function(id) {
         p <- prob()
         utils::write.csv(data.frame(Period = p$names, Demand = p$D, Days = p$n),
                          file, row.names = FALSE)
+      })
+    output$template_xlsx <- downloadHandler(
+      filename = function() "aggregate_planning_data.xlsx",
+      content = function(file) {
+        p <- prob()
+        writexl::write_xlsx(data.frame(Period = p$names, Demand = p$D, Days = p$n), file)
       })
 
     list(prob = prob, example = reactive({ rv$version; rv$extra }))
