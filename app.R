@@ -31,7 +31,8 @@ ui <- navbarPage("Production Planning",
                  
                  aggregate_planning_menu(),
                  facility_layout_menu(),
-                 facility_location_menu()
+                 facility_location_menu(),
+                 inventory_planning_menu()
 )
 
 server <- function(input, output, session) {
@@ -54,6 +55,7 @@ server <- function(input, output, session) {
   
   aggregate_planning_server()
   facility_server()
+  inventory_server()
 }
 
 shinyApp(ui, server)
