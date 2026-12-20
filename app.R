@@ -1,6 +1,10 @@
 library(shiny)
 
 ui <- navbarPage("Production Planning", selected = "Home",
+  header = tags$head(tags$style(HTML(
+    # wide tables scroll inside their own box instead of widening the page
+    "table.shiny-table { display: block; max-width: 100%; overflow-x: auto; }"
+  ))),
                  tabPanel("Home", home_ui()),
                  tabPanel("Learning Curve", learning_curve_ui("learning_curve")),
                  
