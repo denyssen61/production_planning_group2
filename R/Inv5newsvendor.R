@@ -45,7 +45,7 @@ inv_newsvendor_ui <- function(id) {
       h4("Costs (per unit)"),
       numericInput(ns("c"), "Unit cost c ($)", 0.25, min = 0),
       numericInput(ns("p"), "Selling price p ($)", 0.75, min = 0),
-      numericInput(ns("v"), "Salvage value v of a leftover unit ($)", 0, min = 0),
+      numericInput(ns("v"), "Salvage value v of a leftover unit ($)", 0.10, min = 0),
       numericInput(ns("pen"), "Penalty for a lost customer (goodwill, optional, $)", 0, min = 0),
       numericInput(ns("u"), "Starting inventory u (units on hand)", 0, min = 0),
       h4("Demand"),
@@ -60,7 +60,8 @@ inv_newsvendor_ui <- function(id) {
                                             "12,0.17\n13,0.14\n14,0.11\n15,0.08\n16,0.06\n17,0.04"),
                                      rows = 10),
                        fileInput(ns("file"), "...or upload it (Excel or csv)", accept = c(".csv", ".xlsx", ".xls"))),
-      helpText("Default: Mac's newsstand (Nahmias): c = $0.25, p = $0.75, normal demand, mean 11.73, sd 4.74.")
+      helpText("Default: Mac's newsstand (Nahmias): c = $0.25, p = $0.75, salvage v = $0.10,",
+               "normal demand, mean 11.73, sd 4.74 -> CR = 0.7692, Q* = 15.22, rounded up to 16.")
     ),
     mainPanel(
       uiOutput(ns("check")),

@@ -19,22 +19,31 @@ loc_ex_costs <- paste(
   "Bowling Green,60000,45",
   "Chicago,110000,25", sep = "\n")
 
+# Names of the cheapest site(s) at volume q (several names when they tie)
+loc_cheapest_at <- function(s, q) {
+  tc <- s$F + s$v * q
+  low <- abs(tc - min(tc)) <= 1e-9 * max(1, abs(min(tc)))
+  if (sum(low) == 1) s$name[low] else paste(paste(s$name[low], collapse = " = "), "(same cost)")
+}
+
 # Volume ranges in which each site is the cheapest
 loc_best_ranges <- function(s) {
   pairs <- if (nrow(s) >= 2) utils::combn(nrow(s), 2) else matrix(integer(0), 2, 0)
-  cross <- data.frame(Sites = character(0), Q = numeric(0), stringsAsFactors = FALSE)
+  cross <- data.frame(Sites = character(0), Q = numeric(0), Note = character(0),
+                      stringsAsFactors = FALSE)
   for (k in seq_len(ncol(pairs))) {
     i <- pairs[1, k]; j <- pairs[2, k]
     q <- if (s$v[i] != s$v[j]) (s$F[j] - s$F[i]) / (s$v[i] - s$v[j]) else NA
-    cross <- rbind(cross, data.frame(Sites = paste(s$name[i], "and", s$name[j]), Q = q,
+    note <- if (!is.na(q)) "" else if (s$F[i] == s$F[j]) "identical" else "parallel"
+    cross <- rbind(cross, data.frame(Sites = paste(s$name[i], "and", s$name[j]), Q = q, Note = note,
                                      stringsAsFactors = FALSE))
   }
   qs <- sort(unique(c(0, cross$Q[!is.na(cross$Q) & cross$Q > 0])))
   ends <- c(qs[-1], Inf)
   mid <- ifelse(is.finite(ends), (qs + ends) / 2, qs + 1)
-  best <- vapply(mid, function(q) which.min(s$F + s$v * q), 1L)
+  best <- vapply(mid, function(q) loc_cheapest_at(s, q), "")
   keep <- c(TRUE, best[-1] != best[-length(best)])
-  from <- qs[keep]; site <- s$name[best[keep]]
+  from <- qs[keep]; site <- best[keep]
   to <- c(from[-1], Inf)
   label <- ifelse(from == 0 & is.infinite(to), "every volume",
                   ifelse(from == 0, paste("Q <", fac_num(to)),
@@ -128,7 +137,8 @@ loc_factor_server <- function(id) {
     # ---- (ii) break-even ----
     be <- reactive({
       p <- fac_read_points(input$costs, "Cost table", c("F", "v"))
-      validate(need(isTRUE(input$Q >= 0), "Enter the expected volume Q."))
+      validate(need(all(p$F >= 0) && all(p$v >= 0), "Fixed and variable costs must be zero or more."),
+               need(isTRUE(input$Q >= 0), "Enter the expected volume Q."))
       c(list(sites = p), loc_best_ranges(p))
     })
     
@@ -138,7 +148,7 @@ loc_factor_server <- function(id) {
       best <- which.min(tc)
       price <- fac0(input$price)
       paste0("Total cost TC = F + v x Q.\n",
-             "At Q = ", fac_num(Q), " the cheapest site is ", s$name[best],
+             "At Q = ", fac_num(Q), " the cheapest site is ", loc_cheapest_at(s, Q),
              " (TC = ", fac_num(tc[best]), ").",
              if (price > 0) paste0("\nProfit = ", fac_num(price), " x ", fac_num(Q), " - ",
                                    fac_num(tc[best]), " = ", fac_num(price * Q - tc[best])))
@@ -164,7 +174,8 @@ loc_factor_server <- function(id) {
     output$cross <- renderTable({
       cr <- be()$cross
       out <- data.frame(Sites = cr$Sites, "Same total cost at Q =" = fac_num(cr$Q), check.names = FALSE)
-      out[[2]][is.na(cr$Q)] <- "never (same variable cost)"
+      out[[2]][cr$Note == "parallel"] <- "never (same variable cost)"
+      out[[2]][cr$Note == "identical"] <- "always (identical cost lines)"
       out[[2]][!is.na(cr$Q) & cr$Q < 0] <- "never for Q > 0"
       out
     }, align = "l")
@@ -177,4 +188,4 @@ loc_factor_server <- function(id) {
       fac_show(out)
     }, align = "l")
   })
-}
+}

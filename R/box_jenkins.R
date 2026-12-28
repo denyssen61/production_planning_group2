@@ -23,14 +23,17 @@ bj_orders <- function(type, pmax, dmax, qmax) {
   g
 }
 
-bj_search <- function(d, type, pmax, dmax, qmax, include_mean, criterion, N = 0) {
+# Orders are compared by the course error measures (MAD, MSE, MAPE) of the
+# in-sample one-step forecasts.
+bj_search <- function(d, type, pmax, dmax, qmax, include_mean,
+                      criterion = c("MSE", "MAD", "MAPE"), N = 0) {
+  criterion <- match.arg(criterion)
   g <- bj_orders(type, pmax, dmax, qmax)
   rows <- lapply(seq_len(nrow(g)), function(i) {
     f <- bj_fit(d, g$p[i], g$d[i], g$q[i], include_mean, N)
     if (is.null(f)) return(NULL)
     e <- fc_errors(d, as.numeric(d - stats::residuals(f)), bj_first(g$d[i], N))
     data.frame(p = g$p[i], d = g$d[i], q = g$q[i],
-               AIC = stats::AIC(f), BIC = stats::BIC(f),
                MAD = e[["MAD"]], MSE = e[["MSE"]], MAPE = e[["MAPE"]])
   })
   out <- do.call(rbind, rows)
@@ -65,6 +68,19 @@ bj_warning <- function(f) {
   if (length(ar) && max(Mod(polyroot(c(1, -ar)))^-1) > 0.98)
     msg <- c(msg, "WARNING: the AR part is close to non-stationary (|phi| close to 1); try differencing (ARIMA).")
   if (length(msg)) paste0("\n", paste(msg, collapse = "\n")) else ""
+}
+
+# Box-Pierce test on the residuals (Nahmias): Q = n * sum of r_k^2, k = 1..h,
+# chi-square with h - m degrees of freedom (m = p + q estimated parameters).
+# Q above the critical value -> reject white noise.
+bj_box_pierce <- function(res, m, alpha = 0.05) {
+  res <- as.numeric(res)
+  n <- length(res)
+  h <- min(max(10, m + 5), n - 1)
+  bp <- stats::Box.test(res, lag = h, type = "Box-Pierce", fitdf = m)
+  df <- h - m
+  list(Q = unname(bp$statistic), h = h, df = df, n = n,
+       crit = stats::qchisq(1 - alpha, df), p = bp$p.value, alpha = alpha)
 }
 
 bj_model_name <- function(p, dd, q) {
@@ -108,7 +124,7 @@ box_jenkins_ui <- function(id, type = c("AR", "MA", "ARMA", "ARIMA")) {
         if (has_d) numericInput(ns("dmax"), "Largest d to try", 2, min = 1, max = 2, step = 1),
         if (has_q) numericInput(ns("qmax"), "Largest q to try", 3, min = 1, step = 1),
         selectInput(ns("criterion"), "Choose the best order by",
-                    choices = c("AIC", "BIC", "MAD", "MSE", "MAPE"))
+                    choices = c("MSE", "MAD", "MAPE"), selected = "MSE")
       ),
       if (has_d) checkboxInput(ns("seasonal"), "Seasonal difference: D(t) - D(t-N)", FALSE),
       if (has_d) conditionalPanel(
@@ -117,7 +133,9 @@ box_jenkins_ui <- function(id, type = c("AR", "MA", "ARMA", "ARIMA")) {
       ),
       if (!has_d) checkboxInput(ns("mean"), "Include a constant (mean)", TRUE),
       fc_horizon_input(ns, value = 6),
-      numericInput(ns("lags"), "Lags in the ACF / PACF plots", 15, min = 5, step = 1)
+      numericInput(ns("lags"), "Lags in the ACF / PACF plots", 15, min = 5, step = 1),
+      selectInput(ns("bp_alpha"), "Box-Pierce test: significance level",
+                  choices = c("0.10", "0.05", "0.01"), selected = "0.05")
     ),
     mainPanel(
       h4("Autocorrelation (ACF) and partial autocorrelation (PACF)"),
@@ -240,19 +258,18 @@ box_jenkins_server <- function(id, data, type = c("AR", "MA", "ARMA", "ARIMA")) 
     
     output$fit_text <- renderText({
       f <- model()
-      fitdf <- sum(model_order()[c(1, 3)])
-      lb <- stats::Box.test(stats::residuals(f),
-                            lag = min(max(10, fitdf + 5), length(demand()) - 1),
-                            type = "Ljung-Box", fitdf = fitdf)
-      paste0("sigma^2 = ", round(f$sigma2, 4),
-             "    log-likelihood = ", round(f$loglik, 3),
-             "    AIC = ", round(stats::AIC(f), 3),
-             "    BIC = ", round(stats::BIC(f), 3),
-             "\nLjung-Box test on residuals: Q = ", round(lb$statistic, 3),
-             ", p-value = ", round(lb$p.value, 4),
-             if (!is.finite(lb$p.value)) ""
-             else if (lb$p.value > 0.05) "  (residuals look like white noise)"
-             else "  (residuals are still autocorrelated)",
+      m <- sum(model_order()[c(1, 3)])
+      alpha <- as.numeric(if (is.null(input$bp_alpha)) "0.05" else input$bp_alpha)
+      bp <- bj_box_pierce(stats::residuals(f), m, alpha)
+      validate(need(bp$df >= 1, "Too few observations for the Box-Pierce test."))
+      verdict <- if (!is.finite(bp$Q)) "" else if (bp$Q <= bp$crit)
+        "Q <= critical value: cannot reject white noise (the residuals look random)."
+      else "Q > critical value: reject white noise (the residuals are still autocorrelated)."
+      paste0("Box-Pierce test on the residuals: Q = n x sum of r_k^2 (k = 1..h)\n",
+             "  n = ", bp$n, ", h = ", bp$h, ", m = p + q = ", m, ", df = h - m = ", bp$df, "\n",
+             "  Q = ", round(bp$Q, 3), ", critical chi-square value (", alpha * 100, "%) = ",
+             round(bp$crit, 3), ", p-value = ", round(bp$p, 4), "\n",
+             "  ", verdict,
              bj_warning(f))
     })
     

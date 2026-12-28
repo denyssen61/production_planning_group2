@@ -143,6 +143,7 @@ ap_transport_ui <- function(id) {
                "Producing for an earlier period (back order) is not allowed (-).")
     ),
     mainPanel(
+      uiOutput(ns("cost_warn")),
       uiOutput(ns("check")),
       verbatimTextOutput(ns("summary")),
       h4(textOutput(ns("alloc_title"))),
@@ -197,6 +198,16 @@ ap_transport_server <- function(id, prob, example) {
            nw    = ap_transport_plan(p, tb, tb$nw, W()))
     })
     
+    # overtime / subcontracting count as used when any period has capacity for them
+    output$cost_warn <- renderUI({
+      p <- prob(); nT <- length(p$D)
+      used <- function(txt) {
+        x <- tryCatch(ap_parse_vec(txt, nT, "Capacity"), error = function(e) 0)
+        any(x > 0)
+      }
+      ap_zero_cost_warning(p$cost, used(input$ot), used(input$sc))
+    })
+
     output$summary <- renderText({
       tb <- tr_ok()
       check <- ""
@@ -243,4 +254,4 @@ ap_transport_server <- function(id, prob, example) {
     
     reactive(plans()[[input$method]])
   })
-}
+}

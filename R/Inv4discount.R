@@ -9,13 +9,12 @@
 # The best order quantity is the candidate with the lowest G_j.
 # =====================================================================
 
-inv_read_breaks <- function(txt) {
-  df <- tryCatch(utils::read.csv(text = txt, header = TRUE, strip.white = TRUE,
-                                 stringsAsFactors = FALSE, check.names = FALSE),
-                 error = function(e) NULL)
-  validate(need(!is.null(df) && ncol(df) >= 2 && nrow(df) >= 1,
-                "Price breaks: write 'From quantity, Unit price' on the first line and one range per line."))
-  b <- suppressWarnings(as.numeric(df[[1]])); price <- suppressWarnings(as.numeric(df[[2]]))
+# Default price breaks: the trash bag example (Nahmias)
+inv_breaks_default <- data.frame(id = 1:3, from = c(0, 500, 1000), price = c(0.30, 0.29, 0.28))
+
+# Checks of the price break table (same rules as before)
+inv_check_breaks <- function(b, price) {
+  validate(need(length(b) >= 1, "Price breaks: add at least one price range."))
   validate(need(!anyNA(b) && !anyNA(price), "Price breaks: every cell must be a number."))
   validate(need(all(b >= 0) && all(price >= 0), "Price breaks: quantities and prices cannot be negative."))
   validate(need(all(diff(b) > 0),
@@ -80,10 +79,12 @@ inv_discount_ui <- function(id) {
       conditionalPanel(condition = "input.h_mode == 'h'", ns = ns,
                        numericInput(ns("h"), "h ($ per unit per year)", 0.06, min = 0)),
       h4("Price breaks"),
-      textAreaInput(ns("breaks"), "One range per line: the smallest order quantity of the range, unit price",
-                    "From quantity,Unit price\n0,0.30\n500,0.29\n1000,0.28", rows = 7),
-      helpText("Add or delete lines for any number of ranges. The last range has no upper limit.",
-               "Default: the trash bag example (Nahmias): lambda = 600 per year, K = $8, I = 20%.")
+      helpText("One row per price range: the smallest order quantity of the range and its unit price.",
+               "The last range has no upper limit."),
+      uiOutput(ns("breaks_ui")),
+      actionButton(ns("add_row"), "Add a row", icon = icon("plus")),
+      actionButton(ns("reset_rows"), "Back to the book example"),
+      helpText("Default: the trash bag example (Nahmias): lambda = 600 per year, K = $8, I = 20%.")
     ),
     mainPanel(
       uiOutput(ns("check")),
@@ -99,10 +100,80 @@ inv_discount_ui <- function(id) {
 
 inv_discount_server <- function(id) {
   moduleServer(id, function(input, output, session) {
+    ns <- session$ns
+
+    # ---- editable price break table ----
+    br_rows <- reactiveVal(inv_breaks_default)        # id, from, price of every row
+    state <- new.env()
+    state$next_id <- max(inv_breaks_default$id) + 1
+    state$has_delete <- character(0)                  # rows whose delete button is watched
+
+    # value typed in a cell (or the stored one before the cell exists)
+    cell <- function(name, stored) {
+      x <- input[[name]]
+      if (is.null(x)) stored else inv_val(x)
+    }
+    # the rows with what the user typed in them
+    typed_rows <- function() {
+      r <- br_rows()
+      r$from <- vapply(seq_len(nrow(r)), function(i) cell(paste0("from_", r$id[i]), r$from[i]), 0)
+      r$price <- vapply(seq_len(nrow(r)), function(i) cell(paste0("price_", r$id[i]), r$price[i]), 0)
+      r
+    }
+
+    output$breaks_ui <- renderUI({
+      r <- br_rows()
+      tagList(
+        fluidRow(column(5, strong("From quantity")), column(5, strong("Unit price ($)")), column(2)),
+        lapply(seq_len(nrow(r)), function(i) {
+          rid <- r$id[i]
+          fluidRow(
+            column(5, numericInput(ns(paste0("from_", rid)), NULL, r$from[i], min = 0)),
+            column(5, numericInput(ns(paste0("price_", rid)), NULL, r$price[i], min = 0, step = 0.01)),
+            column(2, actionButton(ns(paste0("del_", rid)), NULL, icon = icon("trash"),
+                                   title = "Delete this row")))
+        }))
+    })
+
+    observeEvent(input$add_row, {
+      r <- isolate(typed_rows())
+      rid <- state$next_id; state$next_id <- rid + 1
+      br_rows(rbind(r, data.frame(id = rid, from = NA_real_, price = NA_real_)))
+    })
+
+    observeEvent(input$reset_rows, {
+      r <- inv_breaks_default
+      r$id <- state$next_id + seq_len(nrow(r)) - 1     # new ids, so the cells start fresh
+      state$next_id <- max(r$id) + 1
+      br_rows(r)
+    })
+
+    # one delete observer per row
+    observe({
+      for (rid in br_rows()$id) {
+        key <- as.character(rid)
+        if (!(key %in% state$has_delete)) {
+          state$has_delete <- c(state$has_delete, key)
+          local({
+            this <- rid
+            observeEvent(input[[paste0("del_", this)]], {
+              r <- isolate(typed_rows())
+              if (nrow(r) <= 1) {
+                showNotification("At least one price range is needed.", type = "warning")
+              } else {
+                br_rows(r[r$id != this, , drop = FALSE])
+              }
+            }, ignoreInit = TRUE)
+          })
+        }
+      }
+    })
+
     res <- reactive({
       lam <- inv_val(input$lambda); K <- inv_val(input$K)
       inv_check(list("Demand rate" = lam, "Order cost K" = K), positive = c("Demand rate", "Order cost K"))
-      br <- inv_read_breaks(input$breaks)
+      tr <- typed_rows()
+      br <- inv_check_breaks(tr$from, tr$price)
       lamy <- lam * inv_py(input, "d_unit")
       d <- if (identical(input$h_mode, "h")) {
         h <- inv_val(input$h)

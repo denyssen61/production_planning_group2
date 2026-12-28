@@ -16,7 +16,9 @@ fac0 <- function(x) if (is.null(x) || length(x) == 0 || is.na(x)) 0 else x
 # Numbers: no decimals for whole numbers, thousands separated by commas
 fac_num <- function(x, digits = 2) {
   out <- formatC(x, format = "f", digits = digits, big.mark = ",")
-  whole <- !is.na(x) & abs(x - round(x)) < 1e-9
+  # is.finite(): Inf, -Inf, NA and NaN are never "whole" (Inf - round(Inf) is NaN,
+  # which would put NA into the index below and stop the app)
+  whole <- is.finite(x) & abs(x - round(x)) < 1e-9
   out[whole] <- formatC(round(x[whole]), format = "d", big.mark = ",")
   out[is.na(x)] <- ""
   if (is.matrix(x)) out <- matrix(out, nrow(x), ncol(x), dimnames = dimnames(x))
@@ -97,4 +99,4 @@ fac_with_totals <- function(m) {
   out <- rbind(cbind(m, Total = rowSums(m)), Total = c(colSums(m), sum(m)))
   dimnames(out) <- list(c(rownames(m), "Total"), c(colnames(m), "Total"))
   out
-}
+}

@@ -65,6 +65,18 @@ ap_net_demand <- function(D, I0, IT) {
 
 # Show a problem ONCE in a red box (output "check"); the outputs that use the
 # returned reactive stay empty instead of repeating the same message.
+# Warning box when overtime or subcontracting can be used but its unit cost
+# (Data and costs tab) is 0: the model would then treat it as free.
+ap_zero_cost_warning <- function(cost, ot_used, sc_used) {
+  msg <- c(if (ot_used && cost$O <= 0)
+             "Overtime is allowed, but the overtime cost per unit is 0 in the Data and costs tab, so overtime is treated as free.",
+           if (sc_used && cost$S <= 0)
+             "Subcontracting is allowed, but the subcontracting cost per unit is 0 in the Data and costs tab, so subcontracting is treated as free.")
+  if (length(msg))
+    div(class = "alert alert-warning", strong("Warning: "), lapply(msg, tags$div),
+        "Enter the cost in the Data and costs tab if this is not intended.")
+}
+
 ap_guard <- function(res, output) {
   output$check <- renderUI({
     msg <- tryCatch({ res(); "" }, error = function(e) conditionMessage(e))
@@ -179,4 +191,4 @@ ap_cum_plot <- function(p, series, main) {
          legend = c("Cumulative net demand", names(series)),
          col = c("black", cols[seq_along(series)]),
          pch = c(16, rep(1, length(series))), lty = c(1, seq_along(series) + 1))
-}
+}

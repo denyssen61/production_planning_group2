@@ -135,6 +135,7 @@ ap_lp_ui <- function(id) {
                "and the LP is solved again with these workforce levels fixed.")
     ),
     mainPanel(
+      uiOutput(ns("cost_warn")),
       h4("The LP model"),
       verbatimTextOutput(ns("model")),
       uiOutput(ns("check")),
@@ -178,6 +179,11 @@ ap_lp_server <- function(id, prob) {
     })
     sol_ok <- ap_guard(sol, output)
     
+    output$cost_warn <- renderUI({
+      p <- prob()
+      ap_zero_cost_warning(p$cost, isTRUE(input$ot), isTRUE(input$sc))
+    })
+
     output$model <- renderText(ap_lp_text(p_lp(), opt()))
     
     output$summary <- renderText({
